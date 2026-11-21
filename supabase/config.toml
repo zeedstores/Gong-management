@@ -1,0 +1,3 @@
+
+[functions.initialize-paystack-payment]
+verify_jwt = true

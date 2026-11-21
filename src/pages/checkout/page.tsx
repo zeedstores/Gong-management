@@ -12,7 +12,8 @@ type Product = {
   availability: string
 }
 
-type PaymentMethod = "paystack" | "bank_transfer"
+type PaymentMethod = "paystack" | "direct_bank"
+type DirectBankOption = "bank_transfer" | "card"
 
 type PaymentDetails = {
   account_name: string | null
@@ -29,8 +30,12 @@ export default function CheckoutPage() {
   const [product, setProduct] = useState<Product | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState("")
+
   const [paymentMethod, setPaymentMethod] =
     useState<PaymentMethod>("paystack")
+
+  const [directBankOption, setDirectBankOption] =
+    useState<DirectBankOption>("bank_transfer")
 
   const [customer, setCustomer] = useState({
     name: "",
@@ -76,21 +81,107 @@ export default function CheckoutPage() {
     event.preventDefault()
     setNotice("")
 
+    if (!product) {
+      setNotice("Product information is unavailable. Please try again.")
+      return
+    }
+
+    // Original Paystack payment link remains unchanged.
     if (paymentMethod === "paystack") {
       window.open(PAYSTACK_LINK, "_blank", "noopener,noreferrer")
 
       setNotice(
-        `Please enter GHS ${Number(product?.price).toLocaleString("en-GH")} on the Paystack page. Make sure the amount matches your order exactly. Gong Managements will verify your payment.`
+        `Please enter GHS ${Number(product.price).toLocaleString("en-GH")} on the Paystack page. Make sure the amount matches your order exactly. Gong Managements will verify your payment.`,
       )
       return
     }
 
+    // Direct Bank > Pay with Card
+    if (directBankOption === "card") {
+      const customerName = customer.name.trim()
+      const customerEmail = customer.email.trim().toLowerCase()
+      const customerPhone = customer.phone.trim()
+
+      if (!product.id) {
+        setNotice("Product information is missing. Please refresh and try again.")
+        return
+      }
+
+      if (!customerName || !customerEmail) {
+        setNotice("Please enter your full name and email address.")
+        return
+      }
+
+      setPaymentLoading(true)
+
+      try {
+        const { data, error } = await supabase.functions.invoke(
+          "initialize-paystack-payment",
+          {
+            body: {
+              productId: product.id,
+              customer: {
+                name: customerName,
+                email: customerEmail,
+                phone: customerPhone,
+              },
+            },
+          },
+        )
+
+        if (error) {
+          let errorMessage = error.message
+
+          const responseContext = (
+            error as { context?: Response }
+          ).context
+
+          if (responseContext instanceof Response) {
+            try {
+              const responseBody = await responseContext.clone().json()
+
+              if (responseBody?.error) {
+                errorMessage = responseBody.error
+              }
+            } catch {
+              // Keep the original error message if the response isn't JSON.
+            }
+          }
+
+          throw new Error(errorMessage)
+        }
+
+        if (!data?.authorization_url) {
+          throw new Error(
+            data?.error || "Paystack did not return a payment link.",
+          )
+        }
+
+        // Redirect customer to Paystack's secure hosted checkout.
+        window.location.href = data.authorization_url
+      } catch (error) {
+        console.error("Card payment error:", error)
+
+        const errorMessage =
+          error instanceof Error
+            ? error.message
+            : "An unexpected error occurred."
+
+        setNotice(`Card payment error: ${errorMessage}`)
+      } finally {
+        setPaymentLoading(false)
+      }
+
+      return
+    }
+
+    // Direct Bank > Bank Transfer
     setPaymentLoading(true)
 
     const { data, error } = await supabase
       .from("payment_settings")
       .select(
-        "account_name, bank_name, account_ghs, payment_instructions"
+        "account_name, bank_name, account_ghs, payment_instructions",
       )
       .eq("id", true)
       .maybeSingle()
@@ -217,6 +308,7 @@ export default function CheckoutPage() {
               <h2 className="mb-5 text-lg font-bold">Payment Method</h2>
 
               <div className="space-y-3">
+                {/* OPTION 1: Original Paystack link */}
                 <label className="flex cursor-pointer items-center gap-3 rounded-lg border border-gray-300 p-4">
                   <input
                     type="radio"
@@ -235,25 +327,73 @@ export default function CheckoutPage() {
                   </span>
                 </label>
 
-                <label className="flex cursor-pointer items-center gap-3 rounded-lg border border-gray-300 p-4">
-                  <input
-                    type="radio"
-                    name="payment"
-                    checked={paymentMethod === "bank_transfer"}
-                    onChange={() => {
-                      setPaymentMethod("bank_transfer")
-                      setNotice("")
-                    }}
-                  />
-                  <span>
-                    <span className="block font-semibold">
-                      Direct Bank Transfer
+                {/* OPTION 2: Direct Bank */}
+                <div className="rounded-lg border border-gray-300 p-4">
+                  <label className="flex cursor-pointer items-center gap-3">
+                    <input
+                      type="radio"
+                      name="payment"
+                      checked={paymentMethod === "direct_bank"}
+                      onChange={() => {
+                        setPaymentMethod("direct_bank")
+                        setNotice("")
+                      }}
+                    />
+                    <span>
+                      <span className="block font-semibold">
+                        Direct Bank
+                      </span>
+                      <span className="text-sm text-gray-500">
+                        Choose how you want to pay directly
+                      </span>
                     </span>
-                    <span className="text-sm text-gray-500">
-                      Transfer directly to Gong Managements
-                    </span>
-                  </span>
-                </label>
+                  </label>
+
+                  {/* Only show these when Direct Bank is selected */}
+                  {paymentMethod === "direct_bank" && (
+                    <div className="mt-4 space-y-3 border-t border-gray-200 pt-4 pl-7">
+                      <label className="flex cursor-pointer items-center gap-3 rounded-lg border border-gray-200 p-3">
+                        <input
+                          type="radio"
+                          name="directBankOption"
+                          checked={directBankOption === "bank_transfer"}
+                          onChange={() => {
+                            setDirectBankOption("bank_transfer")
+                            setNotice("")
+                          }}
+                        />
+                        <span>
+                          <span className="block font-semibold">
+                            Bank Transfer
+                          </span>
+                          <span className="text-sm text-gray-500">
+                            Transfer to our bank account
+                          </span>
+                        </span>
+                      </label>
+
+                      <label className="flex cursor-pointer items-center gap-3 rounded-lg border border-gray-200 p-3">
+                        <input
+                          type="radio"
+                          name="directBankOption"
+                          checked={directBankOption === "card"}
+                          onChange={() => {
+                            setDirectBankOption("card")
+                            setNotice("")
+                          }}
+                        />
+                        <span>
+                          <span className="block font-semibold">
+                            Pay with Card
+                          </span>
+                          <span className="text-sm text-gray-500">
+                            Pay using your debit or credit card
+                          </span>
+                        </span>
+                      </label>
+                    </div>
+                  )}
+                </div>
               </div>
             </section>
 
@@ -263,10 +403,12 @@ export default function CheckoutPage() {
               className="w-full rounded-lg bg-black px-6 py-4 font-bold uppercase tracking-wider text-white transition hover:bg-[#a77c20] disabled:cursor-not-allowed disabled:opacity-60"
             >
               {paymentLoading
-                ? "Loading payment details..."
+                ? "Processing..."
                 : paymentMethod === "paystack"
                   ? "Continue to Paystack"
-                  : "Continue"}
+                  : directBankOption === "card"
+                    ? "Continue to Card Payment"
+                    : "Continue to Bank Transfer"}
             </button>
 
             {notice && (
@@ -316,6 +458,14 @@ export default function CheckoutPage() {
                 Managements.
               </p>
             )}
+
+            {paymentMethod === "direct_bank" &&
+              directBankOption === "card" && (
+                <p className="rounded-lg bg-gray-100 p-4 text-xs leading-5 text-gray-600">
+                  You will be redirected to Paystack's secure checkout to
+                  enter your card details.
+                </p>
+              )}
           </aside>
         </div>
       </div>
