@@ -11,7 +11,10 @@ const corsHeaders = {
 const jsonResponse = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), {
     status,
-    headers: { ...corsHeaders, "Content-Type": "application/json" },
+    headers: {
+      ...corsHeaders,
+      "Content-Type": "application/json",
+    },
   })
 
 Deno.serve(async (req: Request) => {
@@ -23,16 +26,21 @@ Deno.serve(async (req: Request) => {
     return jsonResponse({ error: "Method not allowed." }, 405)
   }
 
+  let supabase: ReturnType<typeof createClient> | null = null
+  let orderId: string | null = null
+
   try {
     const { productId, customer } = await req.json()
 
     if (
       typeof productId !== "string" ||
-      !productId ||
+      !productId.trim() ||
       typeof customer?.name !== "string" ||
       !customer.name.trim() ||
       typeof customer?.email !== "string" ||
-      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customer.email.trim())
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customer.email.trim()) ||
+      typeof customer?.phone !== "string" ||
+      !customer.phone.trim()
     ) {
       return jsonResponse(
         { error: "Valid product and customer details are required." },
@@ -44,27 +52,23 @@ Deno.serve(async (req: Request) => {
     const supabaseKey =
       Deno.env.get("SUPABASE_SECRET_KEY") ||
       Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")
-
     const paystackSecret = Deno.env.get("PAYSTACK_SECRET_KEY")
 
-    if (!supabaseUrl || !supabaseKey) {
-      console.error("Supabase server credentials are missing.")
-      return jsonResponse({ error: "Payment service is not configured." }, 500)
-    }
-
-    if (!paystackSecret) {
+    if (!supabaseUrl || !supabaseKey || !paystackSecret) {
+      console.error("Payment environment variables are missing.")
       return jsonResponse(
-        { error: "Paystack payment credentials are not configured yet." },
-        503,
+        { error: "Payment service is not configured." },
+        500,
       )
     }
 
-    const supabase = createClient(supabaseUrl, supabaseKey)
+    supabase = createClient(supabaseUrl, supabaseKey)
 
+    // Always retrieve the actual product price from the database.
     const { data: product, error: productError } = await supabase
       .from("products")
       .select("id, name, price, availability")
-      .eq("id", productId)
+      .eq("id", productId.trim())
       .neq("availability", "Draft")
       .maybeSingle()
 
@@ -87,8 +91,40 @@ Deno.serve(async (req: Request) => {
       return jsonResponse({ error: "Invalid product price." }, 400)
     }
 
+    const customerName = customer.name.trim()
+    const customerEmail = customer.email.trim().toLowerCase()
+    const customerPhone = customer.phone.trim()
     const reference = `GONG-${crypto.randomUUID()}`
 
+    // Create the pending shop order before initializing payment.
+    const { data: order, error: orderError } = await supabase
+      .from("product_orders")
+      .insert({
+        product_id: String(product.id),
+        product_name: product.name,
+        customer_name: customerName,
+        customer_email: customerEmail,
+        customer_phone: customerPhone,
+        amount: price,
+        currency: "GHS",
+        payment_method: "card",
+        payment_reference: reference,
+        payment_status: "pending",
+      })
+      .select("id")
+      .single()
+
+    if (orderError || !order) {
+      console.error("Shop order creation failed:", orderError)
+      return jsonResponse(
+        { error: "Unable to create your order. Please try again." },
+        500,
+      )
+    }
+
+    orderId = order.id
+
+    // Initialize the transaction securely on the server.
     const paystackResponse = await fetch(
       "https://api.paystack.co/transaction/initialize",
       {
@@ -98,18 +134,16 @@ Deno.serve(async (req: Request) => {
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          email: customer.email.trim().toLowerCase(),
+          email: customerEmail,
           amount,
           currency: "GHS",
           reference,
           metadata: {
+            order_id: order.id,
             product_id: product.id,
             product_name: product.name,
-            customer_name: customer.name.trim(),
-            customer_phone:
-              typeof customer.phone === "string"
-                ? customer.phone.trim()
-                : "",
+            customer_name: customerName,
+            customer_phone: customerPhone,
           },
         }),
       },
@@ -117,20 +151,52 @@ Deno.serve(async (req: Request) => {
 
     const result = await paystackResponse.json()
 
-    if (!paystackResponse.ok || !result.status) {
-      console.error("Paystack initialization rejected:", result.message)
+    if (
+      !paystackResponse.ok ||
+      !result.status ||
+      !result.data?.access_code ||
+      !result.data?.reference
+    ) {
+      console.error("Paystack initialization failed:", result.message)
+
+      await supabase
+        .from("product_orders")
+        .update({
+          payment_status: "failed",
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", order.id)
+
       return jsonResponse(
-        { error: "Paystack could not initialize this payment." },
+        {
+          error:
+            result.message ||
+            "Paystack could not initialize this payment.",
+        },
         502,
       )
     }
 
     return jsonResponse({
-      authorization_url: result.data.authorization_url,
+      success: true,
+      order_id: order.id,
+      access_code: result.data.access_code,
       reference: result.data.reference,
+      amount: price,
+      currency: "GHS",
     })
   } catch (error) {
     console.error("Payment initialization error:", error)
+
+    if (supabase && orderId) {
+      await supabase
+        .from("product_orders")
+        .update({
+          payment_status: "failed",
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", orderId)
+    }
 
     return jsonResponse(
       { error: "Payment initialization failed. Please try again." },
