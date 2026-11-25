@@ -8,6 +8,7 @@ import {
   CreditCard,
   MessageCircle,
   Loader2,
+  Building2,
 } from "lucide-react"
 import { supabase } from "../lib/supabase"
 
@@ -27,6 +28,7 @@ type SiteSettings = {
 }
 
 type Currency = "GHS" | "USD" | "GBP" | "EUR"
+type PaymentMethod = "bank_transfer" | "paystack"
 
 type OrderItem = {
   name: string
@@ -66,6 +68,8 @@ export default function PaymentModal({
   const [settings, setSettings] = useState<PaymentSettings | null>(null)
   const [whatsapp, setWhatsapp] = useState("")
   const [currency, setCurrency] = useState<Currency>("GHS")
+  const [paymentMethod, setPaymentMethod] =
+    useState<PaymentMethod>("bank_transfer")
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState("")
   const [copied, setCopied] = useState(false)
@@ -104,6 +108,7 @@ export default function PaymentModal({
 
       const payment = paymentResult.data as PaymentSettings
       setSettings(payment)
+
       setWhatsapp(
         (siteResult.data as SiteSettings | null)?.whatsapp_number ?? ""
       )
@@ -112,6 +117,8 @@ export default function PaymentModal({
 
       if (firstAvailable) {
         setCurrency(firstAvailable.code)
+      } else if (payment.paystack_url) {
+        setPaymentMethod("paystack")
       }
 
       setLoading(false)
@@ -134,6 +141,11 @@ export default function PaymentModal({
   const availableCurrencies = currencies.filter(
     (item) => settings?.[item.key]
   )
+
+  const hasBankAccount =
+    Boolean(settings?.bank_name) &&
+    Boolean(settings?.account_name) &&
+    availableCurrencies.length > 0
 
   async function copyAccountNumber() {
     if (!accountNumber) return
@@ -253,18 +265,33 @@ export default function PaymentModal({
           ) : settings ? (
             <>
               {isProperty && (
-                <div className="rounded-lg border border-black/10 p-4">
-                  <p className="text-xs font-semibold uppercase tracking-wide text-black/50">
-                    Selected property
-                  </p>
-                  <h3 className="mt-1 font-bold">
-                    {propertyTitle ?? "Selected property"}
-                  </h3>
-                  <p className="mt-3 text-xs text-black/50">Asking price</p>
-                  <strong className="text-2xl">
-                    GHS {(amount ?? 0).toLocaleString("en-GH")}
-                  </strong>
-                </div>
+                <>
+                  <div className="rounded-lg border border-black/10 p-4">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-black/50">
+                      Selected property
+                    </p>
+                    <h3 className="mt-1 font-bold">
+                      {propertyTitle ?? "Selected property"}
+                    </h3>
+                    <p className="mt-3 text-xs text-black/50">Asking price</p>
+                    <strong className="text-2xl">
+                      GHS {(amount ?? 0).toLocaleString("en-GH")}
+                    </strong>
+                  </div>
+
+                  <div className="rounded-lg border border-amber-300 bg-amber-50 p-4">
+                    <h3 className="font-bold text-amber-950">
+                      Important: Confirm before payment
+                    </h3>
+                    <p className="mt-2 text-sm leading-relaxed text-amber-900">
+                      This is an asking price, not a payment instruction.
+                      Contact Gong Management first to confirm availability,
+                      ownership documentation, agreed price and the verified
+                      payment process. Do not transfer money until these
+                      details have been confirmed.
+                    </p>
+                  </div>
+                </>
               )}
 
               {isShopOrder && (
@@ -296,120 +323,173 @@ export default function PaymentModal({
                 </div>
               )}
 
-              {isProperty && (
-                <div className="rounded-lg border border-amber-300 bg-amber-50 p-4">
-                  <h3 className="font-bold text-amber-950">
-                    Important: Confirm before payment
-                  </h3>
-                  <p className="mt-2 text-sm leading-relaxed text-amber-900">
-                    This is an asking price, not a payment instruction.
-                    Contact Gong Management first to confirm availability,
-                    ownership documentation, agreed price and the verified
-                    payment process. Do not transfer money until these details
-                    have been confirmed.
-                  </p>
-                </div>
-              )}
-
               <div>
-                <h3 className="font-bold">Bank transfer</h3>
+                <h3 className="font-bold">Choose your payment method</h3>
                 <p className="mt-1 text-sm text-black/60">
-                  {isProperty
-                    ? "The account details below are provided for reference. Confirm the correct payment amount and instructions with Gong Management before transferring."
-                    : isShopOrder
-                      ? "Transfer the order total to the bank account below."
-                      : "Transfer your contribution directly to our bank account."}
+                  Select how you would like to make your payment.
                 </p>
               </div>
 
-              <div className="rounded-lg border border-black/10 p-4">
-                <div className="space-y-3">
-                  <div>
-                    <p className="text-xs text-black/50">Bank name</p>
-                    <p className="font-semibold">
-                      {settings.bank_name || "Not provided"}
-                    </p>
-                  </div>
+              <div className="grid grid-cols-2 gap-3">
+                {hasBankAccount && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPaymentMethod("bank_transfer")
+                      setError("")
+                    }}
+                    className={`flex flex-col items-center gap-2 rounded-lg border p-4 text-center transition ${
+                      paymentMethod === "bank_transfer"
+                        ? "border-[#d6aa33] bg-[#d6aa33]/10 ring-1 ring-[#d6aa33]"
+                        : "border-black/15 hover:border-[#d6aa33]"
+                    }`}
+                  >
+                    <Building2 size={24} />
+                    <span className="text-sm font-bold">Bank Transfer</span>
+                    <span className="text-xs text-black/55">
+                      Pay directly to our bank account
+                    </span>
+                  </button>
+                )}
 
-                  <div>
-                    <p className="text-xs text-black/50">Account name</p>
-                    <p className="font-semibold">
-                      {settings.account_name || "Not provided"}
-                    </p>
-                  </div>
-                </div>
-
-                {availableCurrencies.length > 0 && (
-                  <>
-                    <div className="mt-5">
-                      <label className="mb-2 block text-xs font-semibold uppercase tracking-wide text-black/55">
-                        Select account currency
-                      </label>
-
-                      <div className="grid grid-cols-4 gap-2">
-                        {availableCurrencies.map((item) => (
-                          <button
-                            key={item.code}
-                            type="button"
-                            onClick={() => {
-                              setCurrency(item.code)
-                              setCopied(false)
-                            }}
-                            className={`rounded-md border px-2 py-2 text-sm font-bold transition ${
-                              currency === item.code
-                                ? "border-[#d6aa33] bg-[#d6aa33] text-black"
-                                : "border-black/15 hover:border-[#d6aa33]"
-                            }`}
-                          >
-                            {item.code}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-
-                    <div className="mt-4">
-                      <p className="text-xs text-black/50">
-                        {selectedCurrency?.label} account number
-                      </p>
-
-                      <div className="mt-2 flex items-center justify-between gap-3 rounded-md bg-[#f5f3ed] p-3">
-                        <span className="break-all font-bold tracking-wide">
-                          {accountNumber}
-                        </span>
-
-                        <button
-                          type="button"
-                          onClick={copyAccountNumber}
-                          className="flex shrink-0 items-center gap-1 text-sm font-semibold text-[#72530b] hover:text-black"
-                        >
-                          {copied ? <Check size={17} /> : <Copy size={17} />}
-                          {copied ? "Copied" : "Copy"}
-                        </button>
-                      </div>
-                    </div>
-                  </>
+                {settings.paystack_url && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPaymentMethod("paystack")
+                      setError("")
+                    }}
+                    className={`flex flex-col items-center gap-2 rounded-lg border p-4 text-center transition ${
+                      paymentMethod === "paystack"
+                        ? "border-[#d6aa33] bg-[#d6aa33]/10 ring-1 ring-[#d6aa33]"
+                        : "border-black/15 hover:border-[#d6aa33]"
+                    }`}
+                  >
+                    <CreditCard size={24} />
+                    <span className="text-sm font-bold">Paystack</span>
+                    <span className="text-xs text-black/55">
+                      Pay securely online
+                    </span>
+                  </button>
                 )}
               </div>
 
-              {settings.payment_instructions && (
-                <div className="rounded-lg bg-[#f5f3ed] p-4">
-                  <h4 className="text-sm font-bold">Payment instructions</h4>
-                  <p className="mt-2 whitespace-pre-line text-sm leading-relaxed text-black/65">
-                    {settings.payment_instructions}
+              {paymentMethod === "bank_transfer" && hasBankAccount && (
+                <div className="space-y-4">
+                  <div>
+                    <h3 className="font-bold">Bank account details</h3>
+                    <p className="mt-1 text-sm text-black/60">
+                      {isProperty
+                        ? "Confirm the correct payment amount and instructions with Gong Management before transferring."
+                        : isShopOrder
+                          ? "Transfer the exact order total to the account below."
+                          : "Transfer your contribution directly to our bank account."}
+                    </p>
+                  </div>
+
+                  <div className="rounded-lg border border-black/10 p-4">
+                    <div className="space-y-3">
+                      <div>
+                        <p className="text-xs text-black/50">Bank name</p>
+                        <p className="font-semibold">{settings.bank_name}</p>
+                      </div>
+
+                      <div>
+                        <p className="text-xs text-black/50">Account name</p>
+                        <p className="font-semibold">{settings.account_name}</p>
+                      </div>
+                    </div>
+
+                    {availableCurrencies.length > 0 && (
+                      <>
+                        <div className="mt-5">
+                          <label className="mb-2 block text-xs font-semibold uppercase tracking-wide text-black/55">
+                            Select account currency
+                          </label>
+
+                          <div className="grid grid-cols-4 gap-2">
+                            {availableCurrencies.map((item) => (
+                              <button
+                                key={item.code}
+                                type="button"
+                                onClick={() => {
+                                  setCurrency(item.code)
+                                  setCopied(false)
+                                }}
+                                className={`rounded-md border px-2 py-2 text-sm font-bold transition ${
+                                  currency === item.code
+                                    ? "border-[#d6aa33] bg-[#d6aa33] text-black"
+                                    : "border-black/15 hover:border-[#d6aa33]"
+                                }`}
+                              >
+                                {item.code}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div className="mt-4">
+                          <p className="text-xs text-black/50">
+                            {selectedCurrency?.label} account number
+                          </p>
+
+                          <div className="mt-2 flex items-center justify-between gap-3 rounded-md bg-[#f5f3ed] p-3">
+                            <span className="break-all font-bold tracking-wide">
+                              {accountNumber}
+                            </span>
+
+                            <button
+                              type="button"
+                              onClick={copyAccountNumber}
+                              className="flex shrink-0 items-center gap-1 text-sm font-semibold text-[#72530b] hover:text-black"
+                            >
+                              {copied ? (
+                                <Check size={17} />
+                              ) : (
+                                <Copy size={17} />
+                              )}
+                              {copied ? "Copied" : "Copy"}
+                            </button>
+                          </div>
+                        </div>
+                      </>
+                    )}
+                  </div>
+
+                  {settings.payment_instructions && (
+                    <div className="rounded-lg bg-[#f5f3ed] p-4">
+                      <h4 className="text-sm font-bold">
+                        Payment instructions
+                      </h4>
+                      <p className="mt-2 whitespace-pre-line text-sm leading-relaxed text-black/65">
+                        {settings.payment_instructions}
+                      </p>
+                    </div>
+                  )}
+
+                  <p className="text-xs leading-relaxed text-black/50">
+                    After making your transfer, send your payment receipt to
+                    Gong Management on WhatsApp for verification.
                   </p>
                 </div>
               )}
 
-              {settings.paystack_url && (
-                <div>
+              {paymentMethod === "paystack" && settings.paystack_url && (
+                <div className="rounded-lg border border-black/10 p-4">
+                  <h3 className="font-bold">Pay securely with Paystack</h3>
+                  <p className="mt-2 text-sm leading-relaxed text-black/60">
+                    Continue to Paystack to complete your payment using the
+                    payment options available there.
+                  </p>
+
                   <a
                     href={settings.paystack_url}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="flex w-full items-center justify-center gap-2 rounded-md bg-[#d6aa33] px-5 py-3 font-bold text-black transition hover:bg-[#c39720]"
+                    className="mt-4 flex w-full items-center justify-center gap-2 rounded-md bg-[#d6aa33] px-5 py-3 font-bold text-black transition hover:bg-[#c39720]"
                   >
                     <CreditCard size={18} />
-                    Pay with Paystack
+                    Continue to Paystack
                     <ExternalLink size={15} />
                   </a>
 
@@ -419,6 +499,7 @@ export default function PaymentModal({
                       {(amount ?? 0).toFixed(2)} when completing your payment.
                     </p>
                   )}
+
                   {isProperty && (
                     <p className="mt-2 text-xs leading-relaxed text-amber-800">
                       Contact Gong Management before using this payment link.

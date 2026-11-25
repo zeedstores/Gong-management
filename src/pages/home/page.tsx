@@ -438,8 +438,7 @@ export default function HomePage() {
           </h1>
 
           <p>
-            Ghana's leading Event & Artist Management company bridging Afrobeat,
-            Reggae and Dancehall from Tema to the World.
+            Bridging Gospel, Afrobeat, Reggae and Dancehall.
           </p>
 
           <div className="button-row">

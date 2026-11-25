@@ -124,6 +124,7 @@ export default function PropertiesPage() {
         eyebrow="Property desk"
         title="SPACE FOR WHAT COMES NEXT."
         copy="Explore selected residential properties in Greater Accra. Contact our team to confirm availability, documentation and purchase details."
+       image="/assets/properties-stage.jpeg"
       />
 
       <section className="section light-section">
