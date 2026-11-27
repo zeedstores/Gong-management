@@ -127,7 +127,7 @@ export default function ShopPage() {
         eyebrow="Gong store"
         title="WEAR THE SOUND. CARRY THE CULTURE."
         copy="Explore official Gong merchandise and products inspired by the culture, music and experiences we create."
-        image="/assets/event-choir.jpg"
+        image="/assets/event-choir.jpeg"
       />
 
       <section className="section light-section py-16 sm:py-20 lg:py-28">

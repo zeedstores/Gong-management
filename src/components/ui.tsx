@@ -1,3 +1,4 @@
+
 import type {
   ButtonHTMLAttributes,
   InputHTMLAttributes,
@@ -129,15 +130,13 @@ export function PageHero({
 }) {
   return (
     <section
-      className={`page-hero ${image ? "has-image" : ""}`}
+      className="page-hero has-image"
       style={
         image
           ? {
               backgroundImage: `linear-gradient(90deg,rgba(8,8,8,.95),rgba(8,8,8,.2)),url(${image})`,
-              backgroundSize:
-                imageFit === "contain" ? "cover, contain" : "cover",
-              backgroundPosition:
-                imageFit === "contain" ? "center, right center" : "center",
+              backgroundSize: "cover",
+              backgroundPosition: "center, center 30%",
               backgroundRepeat: "no-repeat",
             }
           : undefined

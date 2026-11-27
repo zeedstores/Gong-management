@@ -53,7 +53,7 @@ export default function PortfolioPage() {
 
             return data ?? []
           },
-          CACHE_TIME,
+          CACHE_TIME
         )
 
         if (!active) return
@@ -119,6 +119,7 @@ export default function PortfolioPage() {
         title="PROOF. NOT PROMISES."
         copy="A look at the events, productions and creative experiences behind Gong Management."
         image="/assets/event-vocalist.jpg"
+        imageFit="cover"
       />
 
       <section className="section light-section py-16 sm:py-20 lg:py-28">
